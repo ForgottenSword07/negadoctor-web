@@ -161,6 +161,7 @@ class NegadoctorApp {
   private hardwareCapsEl!: HTMLElement;
   private deviceSelectEl!: HTMLSelectElement;
   private helpModalEl!: HTMLElement;
+  private aboutModalEl!: HTMLElement;
   private activeHelpId: ParamHelpId | null = null;
 
   private lastAutoSampleTime = 0;
@@ -231,7 +232,9 @@ class NegadoctorApp {
   private buildDom(): void {
     this.root.innerHTML = `
       <div class="top-bar">
-        <span class="brand-tag">negadoctor</span>
+        <button type="button" class="logo-btn" id="btn-about" title="关于 negadoctor-web、开源协议与致谢" aria-label="关于 negadoctor-web">
+          <img class="logo-img" src="./logo.svg" alt="negadoctor-web" />
+        </button>
         <button class="chip-btn primary" id="btn-camera">📷 开启相机</button>
         <button class="chip-btn" id="btn-mode">⚡ 随手自动</button>
         <button class="chip-btn" id="btn-mirror" title="水平镜像翻转（药膜/片基翻正）">⇄ 镜像</button>
@@ -638,6 +641,60 @@ class NegadoctorApp {
         </div>
       </div>
 
+      <div class="about-modal" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+        <div class="about-card">
+          <header class="about-header">
+            <div class="about-brand-wrap">
+              <img class="about-logo-img" src="./logo.svg" alt="negadoctor-web" id="about-modal-title" />
+              <span class="about-version">v0.1.0</span>
+            </div>
+            <button type="button" class="help-close-btn" id="btn-about-close" aria-label="关闭关于弹窗">✕</button>
+          </header>
+
+          <div class="about-body">
+            <p class="about-lead">
+              基于 Kodak Cineon 胶片密度学与虚拟相纸印相模型的纯前端实时负片反相取景与快扫工具，所有图像处理均在本地浏览器 WebGL2 GPU 完成，零图片上传。
+            </p>
+
+            <section class="about-section credits">
+              <h3 class="about-section-title">Credits · 致谢 darktable</h3>
+              <p>
+                本项目核心胶片反相算法、参数体系与自动解算公式移植自开源暗房软件
+                <strong>darktable</strong> 的 <code>negadoctor</code> 模块（<code>negadoctor.c</code> / <code>negadoctor.cl</code>，Copyright © 2020–2026 darktable developers），基于 Kodak Cineon 密度学模型与 OpenEXR 高光压缩算法。上游参考源码完整保留于本仓库根目录作为数学真值基准。
+              </p>
+              <div class="about-links">
+                <a class="about-link-btn" href="https://www.darktable.org/" target="_blank" rel="noopener noreferrer">↗ darktable 官网</a>
+                <a class="about-link-btn" href="https://github.com/darktable-org/darktable" target="_blank" rel="noopener noreferrer">↗ darktable GitHub</a>
+              </div>
+            </section>
+
+            <section class="about-section">
+              <h3 class="about-section-title">开源协议与版权声明 (License &amp; Copyright)</h3>
+              <p>
+                <strong>Copyright © 2026 wdsword07 &amp; contributors</strong><br />
+                本项目遵循 <strong>GNU General Public License v3.0 or later (GPL-3.0-or-later)</strong> 协议开源。你可以自由使用、修改与再分发本软件，但衍生与再分发作品须以相同 GPLv3+ 协议公开源码；本软件按“现状”提供，不附带任何明示或暗示担保（WITHOUT ANY WARRANTY）。
+              </p>
+              <div class="about-links">
+                <a class="about-link-btn" href="https://github.com/wdsword07/negadoctor-web/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">↗ 查看 GPL-3.0 协议文本</a>
+              </div>
+            </section>
+
+            <section class="about-section">
+              <h3 class="about-section-title">项目源码仓库 (Repository)</h3>
+              <p>欢迎查阅源码、反馈实机兼容性问题或贡献改进建议。</p>
+              <div class="about-links">
+                <a class="about-link-btn primary" href="https://github.com/wdsword07/negadoctor-web" target="_blank" rel="noopener noreferrer">↗ 访问 GitHub 仓库</a>
+                <a class="about-link-btn" href="https://github.com/wdsword07/negadoctor-web/issues" target="_blank" rel="noopener noreferrer">↗ 提交 Issue 反馈</a>
+              </div>
+            </section>
+          </div>
+
+          <footer class="about-footer">
+            <button type="button" class="action-btn accent" id="btn-about-done">关闭</button>
+          </footer>
+        </div>
+      </div>
+
       <div class="toast" id="toast"></div>
       <input type="file" id="file-input" accept="image/*" style="display:none" />
     `;
@@ -662,6 +719,7 @@ class NegadoctorApp {
     this.hardwareCapsEl = this.q('#hardware-caps');
     this.deviceSelectEl = this.q('#select-camera') as HTMLSelectElement;
     this.helpModalEl = this.q('#help-modal');
+    this.aboutModalEl = this.q('#about-modal');
     this.fileInput = this.q('#file-input') as HTMLInputElement;
   }
 
@@ -1509,7 +1567,21 @@ class NegadoctorApp {
     this.q('#btn-help-prev').addEventListener('click', () => this.stepParamHelp(-1));
     this.q('#btn-help-next').addEventListener('click', () => this.stepParamHelp(1));
 
+    // Logo click -> About / Copyright / Repository / darktable Credits modal
+    const openAbout = () => this.aboutModalEl.classList.add('open');
+    const closeAbout = () => this.aboutModalEl.classList.remove('open');
+    this.q('#btn-about').addEventListener('click', openAbout);
+    this.q('#btn-about-close').addEventListener('click', closeAbout);
+    this.q('#btn-about-done').addEventListener('click', closeAbout);
+    this.aboutModalEl.addEventListener('click', (e) => {
+      if (e.target === this.aboutModalEl) closeAbout();
+    });
+
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.aboutModalEl.classList.contains('open')) {
+        closeAbout();
+        return;
+      }
       if (!this.activeHelpId) return;
       if (e.key === 'Escape') {
         this.closeParamHelp();

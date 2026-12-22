@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./public/logo.svg" alt="negadoctor-web logo" width="280" />
+</p>
+
 # negadoctor-web
 
 基于 [darktable](https://github.com/darktable-org/darktable) `negadoctor` 模块（Kodak Cineon 胶片密度学与相纸印相模型）构建的**浏览器端实时胶片负片预览与快扫 Web App**。

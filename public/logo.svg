@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 48" width="228" height="48" role="img" aria-label="negadoctor-web">
+  <defs>
+    <linearGradient id="filmBase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="posSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#e0f2fe"/>
+    </linearGradient>
+    <clipPath id="lensClip">
+      <circle cx="29" cy="24" r="9.2"/>
+    </clipPath>
+  </defs>
+
+  <!-- Sleek darkroom badge background (high-contrast on both Light and Dark themes) -->
+  <rect x="1" y="1" width="226" height="46" rx="13" fill="#121217" stroke="#f59e0b" stroke-opacity="0.38" stroke-width="1.5"/>
+
+  <!-- Left Emblem: 35mm C-41 Film Strip Frame + Negative-to-Positive Optical Loupe -->
+  <g>
+    <rect x="10" y="9" width="38" height="30" rx="4.5" fill="#1c1917" stroke="url(#filmBase)" stroke-width="1.6"/>
+    <!-- Top & bottom 35mm sprocket perforations -->
+    <g fill="#f59e0b" opacity="0.9">
+      <rect x="14.5" y="11.2" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="21.8" y="11.2" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="29.1" y="11.2" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="36.4" y="11.2" width="4.2" height="2.4" rx="0.8"/>
+
+      <rect x="14.5" y="34.4" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="21.8" y="34.4" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="29.1" y="34.4" width="4.2" height="2.4" rx="0.8"/>
+      <rect x="36.4" y="34.4" width="4.2" height="2.4" rx="0.8"/>
+    </g>
+
+    <!-- Negative-to-Positive split optical aperture -->
+    <g clip-path="url(#lensClip)">
+      <!-- Left half: C-41 warm amber negative -->
+      <polygon points="18,13 33,13 25,35 18,35" fill="url(#filmBase)"/>
+      <!-- Right half: inverted crisp positive cyan/light -->
+      <polygon points="33,13 40,13 40,35 25,35" fill="url(#posSky)"/>
+      <!-- Subtle split line -->
+      <line x1="33" y1="13" x2="25" y2="35" stroke="#121217" stroke-width="1.3"/>
+    </g>
+    <circle cx="29" cy="24" r="9.2" fill="none" stroke="#f4f4f6" stroke-width="1.5"/>
+    <circle cx="29" cy="24" r="2.2" fill="#121217" stroke="#f4f4f6" stroke-width="1"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="58" y="29.5" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="750" letter-spacing="-0.3">
+    <tspan fill="#f4f4f6">nega</tspan><tspan fill="#f59e0b">doctor</tspan>
+  </text>
+
+  <!-- Compact WEB badge -->
+  <rect x="176" y="15.5" width="38" height="17" rx="5" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="195" y="27.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700" fill="#bae6fd" letter-spacing="0.6">WEB</text>
+</svg>
