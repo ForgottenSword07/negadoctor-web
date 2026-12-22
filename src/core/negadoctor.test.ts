@@ -18,6 +18,7 @@ import {
   srgbToLinear,
   type Vec3,
 } from './negadoctor';
+import { PARAM_HELP_LIST, PARAM_HELP_MAP } from './paramHelp';
 
 describe('negadoctor core math', () => {
   it('round-trips sRGB <-> Linear accurately', () => {
@@ -167,5 +168,40 @@ describe('negadoctor core math', () => {
 
     const smoothed = smoothParamsEMA(createColorFilmPreset(), solved, 0.25);
     expect(smoothed.Dmax).not.toBe(solved.Dmax);
+  });
+
+  it('provides complete help cards with traditional darkroom equivalents for all parameters', () => {
+    expect(PARAM_HELP_LIST.length).toBe(18);
+    const colorParams = createColorFilmPreset();
+    const bwParams = createBwFilmPreset();
+    for (const entry of PARAM_HELP_LIST) {
+      expect(PARAM_HELP_MAP[entry.id]).toBe(entry);
+      expect(entry.summary.length).toBeGreaterThan(10);
+      expect(entry.physics.length).toBeGreaterThan(20);
+      expect(entry.darkroom.equivalent.length).toBeGreaterThan(5);
+      expect(entry.darkroom.operation.length).toBeGreaterThan(20);
+      expect(entry.tips.length).toBeGreaterThan(0);
+      for (const rel of entry.related) {
+        expect(PARAM_HELP_MAP[rel]).toBeDefined();
+      }
+      if (entry.formatCurrentValue) {
+        expect(
+          entry.formatCurrentValue({
+            params: colorParams,
+            env: { flare: 0.02, antiMoire: true, useFlatField: false },
+            hasFlatField: true,
+            captureMode: 'stack8',
+          })
+        ).toBeTruthy();
+        expect(
+          entry.formatCurrentValue({
+            params: bwParams,
+            env: { flare: 0, antiMoire: false, useFlatField: false },
+            hasFlatField: false,
+            captureMode: 'single',
+          })
+        ).toBeTruthy();
+      }
+    }
   });
 });

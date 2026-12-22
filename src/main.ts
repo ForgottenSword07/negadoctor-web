@@ -26,6 +26,11 @@ import {
   type NonStandardOptions,
 } from './core/negadoctor';
 import { generateSyntheticNegativeCanvas } from './core/syntheticNegative';
+import {
+  PARAM_HELP_LIST,
+  PARAM_HELP_MAP,
+  type ParamHelpId,
+} from './core/paramHelp';
 import { WebGL2NegadoctorRenderer, type FrameSource } from './gl/renderer';
 import { CameraController, type CameraHardwareCaps } from './camera/cameraController';
 import { SystemHelper } from './camera/systemHelpers';
@@ -131,6 +136,8 @@ class NegadoctorApp {
   private drawerEl!: HTMLElement;
   private hardwareCapsEl!: HTMLElement;
   private deviceSelectEl!: HTMLSelectElement;
+  private helpModalEl!: HTMLElement;
+  private activeHelpId: ParamHelpId | null = null;
 
   private lastAutoSampleTime = 0;
   private toastTimer = 0;
@@ -256,7 +263,10 @@ class NegadoctorApp {
             <div class="tab-pane active" data-pane="film">
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">胶片类型与预设</span>
+                  <span class="section-title">
+                    胶片类型与预设
+                    <button type="button" class="help-trigger" data-help="filmStock" title="查看详解" aria-label="查看胶片类型与预设详解">?</button>
+                  </span>
                   <button class="action-btn" id="btn-reset-params">↺ 重置</button>
                 </div>
                 <div class="btn-row">
@@ -270,7 +280,10 @@ class NegadoctorApp {
 
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">片基色 D min</span>
+                  <span class="section-title">
+                    片基色 D min
+                    <button type="button" class="help-trigger" data-help="Dmin" title="查看详解" aria-label="查看片基色 D min 详解">?</button>
+                  </span>
                   <div class="swatch-bar">
                     <span class="color-swatch" id="swatch-dmin"></span>
                     <button class="action-btn" id="btn-pick-dmin">💧 吸取片基</button>
@@ -305,14 +318,20 @@ class NegadoctorApp {
                 </div>
                 <div class="slider-row">
                   <div class="slider-meta">
-                    <span class="slider-label">最大密度 D max</span>
+                    <span class="slider-label">
+                      最大密度 D max
+                      <button type="button" class="help-trigger" data-help="Dmax" title="查看详解" aria-label="查看最大密度 D max 详解">?</button>
+                    </span>
                     <span class="slider-val" id="val-dmax"></span>
                   </div>
                   <input type="range" id="sl-dmax" min="0.1" max="6.0" step="0.01" />
                 </div>
                 <div class="slider-row">
                   <div class="slider-meta">
-                    <span class="slider-label">扫描曝光偏移 Offset</span>
+                    <span class="slider-label">
+                      扫描曝光偏移 Offset
+                      <button type="button" class="help-trigger" data-help="offset" title="查看详解" aria-label="查看扫描曝光偏移 Offset 详解">?</button>
+                    </span>
                     <span class="slider-val" id="val-offset"></span>
                   </div>
                   <input type="range" id="sl-offset" min="-1.0" max="1.0" step="0.005" />
@@ -331,13 +350,22 @@ class NegadoctorApp {
                   <span class="section-title">非标光源环境补偿</span>
                 </div>
                 <div class="btn-row">
-                  <button class="action-btn" id="btn-capture-ff">☀ 空拍背光匀光</button>
+                  <span class="inline-control-pair">
+                    <button class="action-btn" id="btn-capture-ff">☀ 空拍背光匀光</button>
+                    <button type="button" class="help-trigger" data-help="flatField" title="查看详解" aria-label="查看空拍背光平场匀光详解">?</button>
+                  </span>
                   <button class="action-btn" id="btn-toggle-ff" style="display:none;">平场：关</button>
-                  <button class="action-btn" id="btn-anti-moire">屏幕去摩尔纹</button>
+                  <span class="inline-control-pair">
+                    <button class="action-btn" id="btn-anti-moire">屏幕去摩尔纹</button>
+                    <button type="button" class="help-trigger" data-help="antiMoire" title="查看详解" aria-label="查看屏幕背光去摩尔纹详解">?</button>
+                  </span>
                 </div>
                 <div class="slider-row">
                   <div class="slider-meta">
-                    <span class="slider-label">去表面环境反光 (Flare)</span>
+                    <span class="slider-label">
+                      去表面环境反光 (Flare)
+                      <button type="button" class="help-trigger" data-help="flare" title="查看详解" aria-label="查看去表面环境反光 Flare 详解">?</button>
+                    </span>
                     <span class="slider-val" id="val-flare"></span>
                   </div>
                   <input type="range" id="sl-flare" min="0" max="0.25" step="0.002" />
@@ -347,7 +375,10 @@ class NegadoctorApp {
 
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">阴影偏色校正 (WB Low)</span>
+                  <span class="section-title">
+                    阴影偏色校正 (WB Low)
+                    <button type="button" class="help-trigger" data-help="wbLow" title="查看详解" aria-label="查看阴影偏色校正 WB Low 详解">?</button>
+                  </span>
                   <button class="action-btn" id="btn-pick-wb-low">💧 吸取阴影</button>
                 </div>
                 <div class="slider-row">
@@ -366,7 +397,10 @@ class NegadoctorApp {
 
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">高光白平衡 (WB High)</span>
+                  <span class="section-title">
+                    高光白平衡 (WB High)
+                    <button type="button" class="help-trigger" data-help="wbHigh" title="查看详解" aria-label="查看高光白平衡 WB High 详解">?</button>
+                  </span>
                   <button class="action-btn" id="btn-pick-wb-high">💧 吸取高光</button>
                 </div>
                 <div class="slider-row">
@@ -391,19 +425,43 @@ class NegadoctorApp {
                   <span class="section-title">虚拟相纸与印相曝光</span>
                 </div>
                 <div class="slider-row">
-                  <div class="slider-meta"><span class="slider-label">相纸黑位密度 Black</span><span class="slider-val" id="val-black"></span></div>
+                  <div class="slider-meta">
+                    <span class="slider-label">
+                      相纸黑位密度 Black
+                      <button type="button" class="help-trigger" data-help="black" title="查看详解" aria-label="查看相纸黑位密度 Black 详解">?</button>
+                    </span>
+                    <span class="slider-val" id="val-black"></span>
+                  </div>
                   <input type="range" id="sl-black" min="-0.5" max="0.5" step="0.002" />
                 </div>
                 <div class="slider-row">
-                  <div class="slider-meta"><span class="slider-label">相纸号数反差 Gamma</span><span class="slider-val" id="val-gamma"></span></div>
+                  <div class="slider-meta">
+                    <span class="slider-label">
+                      相纸号数反差 Gamma
+                      <button type="button" class="help-trigger" data-help="gamma" title="查看详解" aria-label="查看相纸号数反差 Gamma 详解">?</button>
+                    </span>
+                    <span class="slider-val" id="val-gamma"></span>
+                  </div>
                   <input type="range" id="sl-gamma" min="1.0" max="8.0" step="0.05" />
                 </div>
                 <div class="slider-row">
-                  <div class="slider-meta"><span class="slider-label">高光柔焦压缩 Soft Clip</span><span class="slider-val" id="val-softclip"></span></div>
+                  <div class="slider-meta">
+                    <span class="slider-label">
+                      高光柔焦压缩 Soft Clip
+                      <button type="button" class="help-trigger" data-help="softClip" title="查看详解" aria-label="查看高光柔焦压缩 Soft Clip 详解">?</button>
+                    </span>
+                    <span class="slider-val" id="val-softclip"></span>
+                  </div>
                   <input type="range" id="sl-softclip" min="0.05" max="1.0" step="0.005" />
                 </div>
                 <div class="slider-row">
-                  <div class="slider-meta"><span class="slider-label">印相曝光 Exposure (EV)</span><span class="slider-val" id="val-exposure"></span></div>
+                  <div class="slider-meta">
+                    <span class="slider-label">
+                      印相曝光 Exposure (EV)
+                      <button type="button" class="help-trigger" data-help="exposure" title="查看详解" aria-label="查看印相曝光 Exposure 详解">?</button>
+                    </span>
+                    <span class="slider-val" id="val-exposure"></span>
+                  </div>
                   <input type="range" id="sl-exposure" min="-1.0" max="1.0" step="0.01" />
                 </div>
                 <div class="btn-row">
@@ -415,7 +473,10 @@ class NegadoctorApp {
 
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">快门抓拍与导出设置</span>
+                  <span class="section-title">
+                    快门抓拍与导出设置
+                    <button type="button" class="help-trigger" data-help="captureMode" title="查看详解" aria-label="查看快门抓拍与导出设置详解">?</button>
+                  </span>
                 </div>
                 <div class="btn-row">
                   <button class="action-btn" id="btn-cap-stack">8帧浮点堆栈降噪</button>
@@ -445,7 +506,10 @@ class NegadoctorApp {
 
               <div class="section-card">
                 <div class="section-header">
-                  <span class="section-title">硬件参数锁定 (Android Chrome / UVC)</span>
+                  <span class="section-title">
+                    硬件参数锁定 (Android Chrome / UVC)
+                    <button type="button" class="help-trigger" data-help="hwWhiteBalance" title="查看详解" aria-label="查看硬件参数锁定详解">?</button>
+                  </span>
                 </div>
                 <div id="hardware-caps">
                   <p class="hint-text">开启相机后将自动探测当前镜头支持的硬件锁白平衡、色温、曝光补偿、手动对焦与变焦能力。</p>
@@ -469,6 +533,72 @@ class NegadoctorApp {
         </aside>
       </div>
 
+      <div class="help-modal" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+        <div class="help-modal-shell">
+          <header class="help-modal-header">
+            <div class="help-modal-heading">
+              <span class="help-category-pill" id="help-category"></span>
+              <h2 class="help-title" id="help-modal-title"></h2>
+              <div class="help-tech-row">
+                <span class="help-tech-name" id="help-tech-name"></span>
+                <span class="help-live-val" id="help-live-val"></span>
+              </div>
+            </div>
+            <button type="button" class="help-close-btn" id="btn-help-close" aria-label="关闭参数详解">✕</button>
+          </header>
+
+          <div class="help-modal-body" id="help-modal-body">
+            <div class="help-summary-box" id="help-summary"></div>
+            <div class="help-stage-tag" id="help-stage"></div>
+
+            <section class="help-block">
+              <h3 class="help-block-title">物理与算法原理</h3>
+              <p id="help-physics"></p>
+            </section>
+
+            <section class="help-block help-darkroom-block">
+              <h3 class="help-block-title">🎞 传统暗房放大对应与操作</h3>
+              <div class="help-darkroom-eq" id="help-darkroom-eq"></div>
+              <span class="help-darkroom-op-label">传统暗房对应操作：</span>
+              <p id="help-darkroom-op"></p>
+            </section>
+
+            <section class="help-block">
+              <h3 class="help-block-title">调节方向与画面变化</h3>
+              <div class="help-direction-grid">
+                <div class="help-dir-card">
+                  <span class="help-dir-label dec">← 调小 / 偏低 / 关闭</span>
+                  <p id="help-dec"></p>
+                </div>
+                <div class="help-dir-card">
+                  <span class="help-dir-label inc">调大 / 偏高 / 开启 →</span>
+                  <p id="help-inc"></p>
+                </div>
+              </div>
+            </section>
+
+            <section class="help-block">
+              <h3 class="help-block-title">实操建议与避坑指南</h3>
+              <ul class="help-tips-list" id="help-tips"></ul>
+            </section>
+
+            <section class="help-block" id="help-related-section">
+              <h3 class="help-block-title">相关联动参数（点击直达）</h3>
+              <div class="help-related-row" id="help-related"></div>
+            </section>
+          </div>
+
+          <footer class="help-modal-footer">
+            <button type="button" class="action-btn" id="btn-help-prev">← 上一项</button>
+            <span class="help-nav-counter" id="help-counter"></span>
+            <div class="btn-row">
+              <button type="button" class="action-btn" id="btn-help-next">下一项 →</button>
+              <button type="button" class="action-btn accent" id="btn-help-done">返回调色</button>
+            </div>
+          </footer>
+        </div>
+      </div>
+
       <div class="toast" id="toast"></div>
       <input type="file" id="file-input" accept="image/*" style="display:none" />
     `;
@@ -487,6 +617,7 @@ class NegadoctorApp {
     this.drawerEl = this.q('#drawer');
     this.hardwareCapsEl = this.q('#hardware-caps');
     this.deviceSelectEl = this.q('#select-camera') as HTMLSelectElement;
+    this.helpModalEl = this.q('#help-modal');
     this.fileInput = this.q('#file-input') as HTMLInputElement;
   }
 
@@ -588,9 +719,12 @@ class NegadoctorApp {
       const isManual = settings.whiteBalanceMode === 'manual';
       rows.push(`
         <div class="btn-row">
-          <button class="action-btn ${isManual ? 'active' : ''}" id="hw-wb-lock">
-            ${isManual ? '🔒 已锁定硬件白平衡' : '🔓 锁定硬件白平衡 (防橙罩漂移)'}
-          </button>
+          <span class="inline-control-pair">
+            <button class="action-btn ${isManual ? 'active' : ''}" id="hw-wb-lock">
+              ${isManual ? '🔒 已锁定硬件白平衡' : '🔓 锁定硬件白平衡 (防橙罩漂移)'}
+            </button>
+            <button type="button" class="help-trigger" data-help="hwWhiteBalance" title="查看详解" aria-label="查看硬件白平衡锁定详解">?</button>
+          </span>
         </div>
       `);
     }
@@ -599,7 +733,13 @@ class NegadoctorApp {
       const cur = settings.colorTemperature ?? Math.round((r.min + r.max) * 0.5);
       rows.push(`
         <div class="slider-row">
-          <div class="slider-meta"><span class="slider-label">硬件色温 (K)</span><span class="slider-val" id="hw-val-ct">${Math.round(cur)} K</span></div>
+          <div class="slider-meta">
+            <span class="slider-label">
+              硬件色温 (K)
+              <button type="button" class="help-trigger" data-help="hwWhiteBalance" title="查看详解" aria-label="查看硬件色温详解">?</button>
+            </span>
+            <span class="slider-val" id="hw-val-ct">${Math.round(cur)} K</span>
+          </div>
           <input type="range" id="hw-ct" min="${r.min}" max="${r.max}" step="${r.step || 50}" value="${cur}" />
         </div>
       `);
@@ -610,9 +750,12 @@ class NegadoctorApp {
       const isManual = settings.exposureMode === 'manual';
       rows.push(`
         <div class="btn-row">
-          <button class="action-btn ${isManual ? 'active' : ''}" id="hw-ae-lock">
-            ${isManual ? '🔒 已锁定硬件曝光' : '🔓 锁定硬件曝光'}
-          </button>
+          <span class="inline-control-pair">
+            <button class="action-btn ${isManual ? 'active' : ''}" id="hw-ae-lock">
+              ${isManual ? '🔒 已锁定硬件曝光' : '🔓 锁定硬件曝光'}
+            </button>
+            <button type="button" class="help-trigger" data-help="hwExposure" title="查看详解" aria-label="查看硬件曝光锁定详解">?</button>
+          </span>
         </div>
       `);
     }
@@ -621,7 +764,13 @@ class NegadoctorApp {
       const cur = settings.exposureCompensation ?? 0;
       rows.push(`
         <div class="slider-row">
-          <div class="slider-meta"><span class="slider-label">硬件曝光补偿 (向右曝光 ETTR)</span><span class="slider-val" id="hw-val-ev">${cur.toFixed(1)} EV</span></div>
+          <div class="slider-meta">
+            <span class="slider-label">
+              硬件曝光补偿 (向右曝光 ETTR)
+              <button type="button" class="help-trigger" data-help="hwExposure" title="查看详解" aria-label="查看硬件曝光补偿详解">?</button>
+            </span>
+            <span class="slider-val" id="hw-val-ev">${cur.toFixed(1)} EV</span>
+          </div>
           <input type="range" id="hw-ev" min="${r.min}" max="${r.max}" step="${r.step || 0.1}" value="${cur}" />
         </div>
       `);
@@ -631,7 +780,13 @@ class NegadoctorApp {
       const cur = settings.iso ?? r.min;
       rows.push(`
         <div class="slider-row">
-          <div class="slider-meta"><span class="slider-label">硬件感光度 ISO</span><span class="slider-val" id="hw-val-iso">${Math.round(cur)}</span></div>
+          <div class="slider-meta">
+            <span class="slider-label">
+              硬件感光度 ISO
+              <button type="button" class="help-trigger" data-help="hwExposure" title="查看详解" aria-label="查看硬件感光度 ISO 详解">?</button>
+            </span>
+            <span class="slider-val" id="hw-val-iso">${Math.round(cur)}</span>
+          </div>
           <input type="range" id="hw-iso" min="${r.min}" max="${r.max}" step="${r.step || 10}" value="${cur}" />
         </div>
       `);
@@ -643,7 +798,13 @@ class NegadoctorApp {
       const cur = settings.focusDistance ?? r.min;
       rows.push(`
         <div class="slider-row">
-          <div class="slider-meta"><span class="slider-label">手动对焦距离 (配合峰值对焦)</span><span class="slider-val" id="hw-val-focus">${cur.toFixed(2)}</span></div>
+          <div class="slider-meta">
+            <span class="slider-label">
+              手动对焦距离 (配合峰值对焦)
+              <button type="button" class="help-trigger" data-help="hwFocus" title="查看详解" aria-label="查看手动对焦距离详解">?</button>
+            </span>
+            <span class="slider-val" id="hw-val-focus">${cur.toFixed(2)}</span>
+          </div>
           <input type="range" id="hw-focus" min="${r.min}" max="${r.max}" step="${r.step || 0.01}" value="${cur}" />
         </div>
       `);
@@ -655,7 +816,13 @@ class NegadoctorApp {
       const cur = settings.zoom ?? r.min;
       rows.push(`
         <div class="slider-row">
-          <div class="slider-meta"><span class="slider-label">镜头变焦 Zoom</span><span class="slider-val" id="hw-val-zoom">${cur.toFixed(1)}×</span></div>
+          <div class="slider-meta">
+            <span class="slider-label">
+              镜头变焦 Zoom
+              <button type="button" class="help-trigger" data-help="hwZoom" title="查看详解" aria-label="查看镜头变焦 Zoom 详解">?</button>
+            </span>
+            <span class="slider-val" id="hw-val-zoom">${cur.toFixed(1)}×</span>
+          </div>
           <input type="range" id="hw-zoom" min="${r.min}" max="${r.max}" step="${r.step || 0.1}" value="${cur}" />
         </div>
       `);
@@ -1091,7 +1258,120 @@ class NegadoctorApp {
     }
   }
 
+  private openParamHelp(id: ParamHelpId): void {
+    const entry = PARAM_HELP_MAP[id];
+    if (!entry) return;
+    this.activeHelpId = id;
+    const idx = PARAM_HELP_LIST.findIndex((item) => item.id === id);
+
+    const hwSettings = this.camera.isActive() ? this.camera.getSettings() : {};
+    const hwSummary = this.camera.isActive()
+      ? {
+          hwWhiteBalance: hwSettings.colorTemperature
+            ? `${hwSettings.whiteBalanceMode === 'manual' ? '已锁定' : '自动'} · ${Math.round(hwSettings.colorTemperature)} K`
+            : hwSettings.whiteBalanceMode || '硬件默认',
+          hwExposure:
+            hwSettings.exposureCompensation !== undefined
+              ? `${hwSettings.exposureMode === 'manual' ? '已锁定' : '自动'} · ${hwSettings.exposureCompensation.toFixed(1)} EV`
+              : hwSettings.exposureMode || '硬件默认',
+          hwFocus:
+            hwSettings.focusDistance !== undefined
+              ? `${hwSettings.focusMode || 'manual'} · ${hwSettings.focusDistance.toFixed(2)}`
+              : hwSettings.focusMode || '自动对焦',
+          hwZoom: hwSettings.zoom !== undefined ? `${hwSettings.zoom.toFixed(1)}×` : '1.0×',
+        }
+      : undefined;
+
+    const liveVal = entry.formatCurrentValue
+      ? entry.formatCurrentValue({
+          params: this.state.params,
+          env: this.state.env,
+          hasFlatField: this.renderer.hasFlatFieldMap(),
+          captureMode: this.state.captureMode,
+          hwSummary,
+        })
+      : '';
+
+    this.q('#help-category').textContent = entry.category;
+    this.q('#help-modal-title').textContent = entry.title;
+    this.q('#help-tech-name').textContent = entry.techName;
+    const liveValEl = this.q('#help-live-val');
+    liveValEl.textContent = liveVal ? `当前：${liveVal}` : '';
+    liveValEl.style.display = liveVal ? 'inline-block' : 'none';
+
+    this.q('#help-summary').textContent = entry.summary;
+    this.q('#help-stage').textContent = `渲染管线位置：${entry.pipelineStage}`;
+    this.q('#help-physics').textContent = entry.physics;
+    this.q('#help-darkroom-eq').textContent = `对应概念 / 器材：${entry.darkroom.equivalent}`;
+    this.q('#help-darkroom-op').textContent = entry.darkroom.operation;
+    this.q('#help-dec').textContent = entry.decreaseEffect;
+    this.q('#help-inc').textContent = entry.increaseEffect;
+
+    const tipsEl = this.q('#help-tips');
+    tipsEl.innerHTML = entry.tips.map((tip) => `<li>${tip}</li>`).join('');
+
+    const relatedEl = this.q('#help-related');
+    const relatedSection = this.q('#help-related-section');
+    if (entry.related.length > 0) {
+      relatedSection.style.display = 'flex';
+      relatedEl.innerHTML = entry.related
+        .map((relId) => {
+          const rel = PARAM_HELP_MAP[relId];
+          return rel
+            ? `<button type="button" class="action-btn" data-help="${rel.id}">→ ${rel.title}</button>`
+            : '';
+        })
+        .join('');
+    } else {
+      relatedSection.style.display = 'none';
+    }
+
+    this.q('#help-counter').textContent = `${idx + 1} / ${PARAM_HELP_LIST.length}`;
+    this.q('#help-modal-body').scrollTop = 0;
+    this.helpModalEl.classList.add('open');
+  }
+
+  private closeParamHelp(): void {
+    this.activeHelpId = null;
+    this.helpModalEl.classList.remove('open');
+  }
+
+  private stepParamHelp(delta: -1 | 1): void {
+    if (!this.activeHelpId) return;
+    const curIdx = PARAM_HELP_LIST.findIndex((item) => item.id === this.activeHelpId);
+    if (curIdx < 0) return;
+    const nextIdx = (curIdx + delta + PARAM_HELP_LIST.length) % PARAM_HELP_LIST.length;
+    this.openParamHelp(PARAM_HELP_LIST[nextIdx].id);
+  }
+
   private bindEvents(): void {
+    // Delegated handler for all parameter '?' help buttons & related jump chips (including dynamic camera controls)
+    this.root.addEventListener('click', (e) => {
+      const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-help]');
+      if (!trigger) return;
+      const helpId = trigger.dataset.help as ParamHelpId | undefined;
+      if (helpId && helpId in PARAM_HELP_MAP) {
+        e.stopPropagation();
+        this.openParamHelp(helpId);
+      }
+    });
+
+    this.q('#btn-help-close').addEventListener('click', () => this.closeParamHelp());
+    this.q('#btn-help-done').addEventListener('click', () => this.closeParamHelp());
+    this.q('#btn-help-prev').addEventListener('click', () => this.stepParamHelp(-1));
+    this.q('#btn-help-next').addEventListener('click', () => this.stepParamHelp(1));
+
+    window.addEventListener('keydown', (e) => {
+      if (!this.activeHelpId) return;
+      if (e.key === 'Escape') {
+        this.closeParamHelp();
+      } else if (e.key === 'ArrowLeft') {
+        this.stepParamHelp(-1);
+      } else if (e.key === 'ArrowRight') {
+        this.stepParamHelp(1);
+      }
+    });
+
     window.addEventListener('resize', () => this.renderCurrentFrame(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.camera.isActive()) {
