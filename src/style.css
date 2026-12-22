@@ -209,30 +209,148 @@ body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
-/* Picker crosshair */
+/* Picker crosshair & floating precision magnifier loupe */
 .picker-reticle {
   position: absolute;
-  width: 38px;
-  height: 38px;
-  margin-left: -19px;
-  margin-top: -19px;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  margin-top: -21px;
   border: 2px solid var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.85), inset 0 0 0 1.5px rgba(0, 0, 0, 0.85);
   pointer-events: none;
   display: none;
+  z-index: 16;
+  transition: opacity 0.25s ease, transform 0.12s ease;
 }
 
+.picker-reticle.out-of-bounds {
+  border-color: var(--danger);
+  opacity: 0.7;
+}
+
+.picker-reticle::before,
 .picker-reticle::after {
   content: '';
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 4px;
-  height: 4px;
-  margin: -2px;
-  border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+.picker-reticle::before {
+  width: 14px;
+  height: 1.5px;
+  margin-left: -7px;
+  margin-top: -0.75px;
+}
+
+.picker-reticle::after {
+  width: 1.5px;
+  height: 14px;
+  margin-left: -0.75px;
+  margin-top: -7px;
+}
+
+.picker-loupe {
+  position: absolute;
+  width: 96px;
+  margin-left: -48px;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+  z-index: 17;
+}
+
+.picker-loupe.visible {
+  display: flex;
+}
+
+.picker-loupe-ring {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 4px solid var(--accent);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.72), 0 0 0 1.5px rgba(0, 0, 0, 0.9);
+  background: #09090b;
+}
+
+.picker-loupe.out-of-bounds .picker-loupe-ring {
+  border-color: var(--danger);
+  opacity: 0.65;
+}
+
+#picker-loupe-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.picker-loupe-cross {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.picker-loupe-cross::before,
+.picker-loupe-cross::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.95);
+}
+
+.picker-loupe-cross::before {
+  width: 24px;
+  height: 1px;
+  margin-left: -12px;
+  margin-top: -0.5px;
+}
+
+.picker-loupe-cross::after {
+  width: 1px;
+  height: 24px;
+  margin-left: -0.5px;
+  margin-top: -12px;
+}
+
+.picker-loupe-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  margin-top: -8px;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
+  border-radius: 2px;
+}
+
+.picker-loupe-readout {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f4f4f6;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.picker-loupe.out-of-bounds .picker-loupe-readout {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fca5a5;
 }
 
 /* Floating HUD badges */

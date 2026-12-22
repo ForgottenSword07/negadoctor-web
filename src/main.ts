@@ -131,6 +131,11 @@ class NegadoctorApp {
   private hudBadges!: HTMLElement;
   private pickerBanner!: HTMLElement;
   private pickerReticle!: HTMLElement;
+  private pickerLoupe!: HTMLElement;
+  private pickerLoupeRing!: HTMLElement;
+  private pickerLoupeCanvas!: HTMLCanvasElement;
+  private pickerLoupeCtx!: CanvasRenderingContext2D;
+  private pickerLoupeReadout!: HTMLElement;
   private shutterFlash!: HTMLElement;
   private toastEl!: HTMLElement;
   private drawerEl!: HTMLElement;
@@ -141,9 +146,14 @@ class NegadoctorApp {
 
   private lastAutoSampleTime = 0;
   private toastTimer = 0;
+  private reticleHideTimer = 0;
   private capturing = false;
   private rafLoopId = 0;
   private vfcActive = false;
+
+  // Release-to-commit eyedropper tracking state
+  private pickerPointerId: number | null = null;
+  private pickerHoverUv: { u: number; v: number; inside: boolean } | null = null;
 
   // Multi-touch pinch/pan tracking on frozen frame
   private activePointers = new Map<number, { x: number; y: number }>();
@@ -228,6 +238,15 @@ class NegadoctorApp {
               </div>
             </div>
             <div class="picker-reticle" id="picker-reticle"></div>
+            <div class="picker-loupe" id="picker-loupe">
+              <div class="picker-loupe-ring" id="picker-loupe-ring">
+                <canvas id="picker-loupe-canvas" width="184" height="184"></canvas>
+                <div class="picker-loupe-cross">
+                  <div class="picker-loupe-box"></div>
+                </div>
+              </div>
+              <div class="picker-loupe-readout" id="picker-loupe-readout">松手确认采样</div>
+            </div>
             <div class="picker-banner" id="picker-banner">
               <span id="picker-banner-text">点击画面采样</span>
               <button class="chip-btn" id="btn-cancel-picker" style="height:24px;padding:0 8px;">取消</button>
@@ -556,7 +575,7 @@ class NegadoctorApp {
               <p id="help-physics"></p>
             </section>
 
-            <section class="help-block help-darkroom-block">
+            <section class="help-block help-darkroom-block" id="help-darkroom-section">
               <h3 class="help-block-title">🎞 传统暗房放大对应与操作</h3>
               <div class="help-darkroom-eq" id="help-darkroom-eq"></div>
               <span class="help-darkroom-op-label">传统暗房对应操作：</span>
@@ -612,6 +631,11 @@ class NegadoctorApp {
     this.hudBadges = this.q('#hud-badges');
     this.pickerBanner = this.q('#picker-banner');
     this.pickerReticle = this.q('#picker-reticle');
+    this.pickerLoupe = this.q('#picker-loupe');
+    this.pickerLoupeRing = this.q('#picker-loupe-ring');
+    this.pickerLoupeCanvas = this.q('#picker-loupe-canvas') as HTMLCanvasElement;
+    this.pickerLoupeCtx = this.pickerLoupeCanvas.getContext('2d')!;
+    this.pickerLoupeReadout = this.q('#picker-loupe-readout');
     this.shutterFlash = this.q('#shutter-flash');
     this.toastEl = this.q('#toast');
     this.drawerEl = this.q('#drawer');
@@ -1099,10 +1123,16 @@ class NegadoctorApp {
 
   private armPicker(action: PickerAction): void {
     this.state.armedPicker = action;
+    this.pickerPointerId = null;
+    this.pickerHoverUv = null;
+    this.pickerLoupe.classList.remove('visible', 'out-of-bounds');
+    this.pickerReticle.classList.remove('out-of-bounds');
+    window.clearTimeout(this.reticleHideTimer);
+
     const labels: Record<Exclude<PickerAction, null>, string> = {
-      dmin: '请点击画面中的“未曝光片基边缘”采样 D min',
-      wb_low: '请点击画面中的“中性暗部/阴影”校正偏色',
-      wb_high: '请点击画面中的“中性高光/白色”校正白平衡',
+      dmin: '按住拖动瞄准“片基边缘”，松手确认 D min',
+      wb_low: '按住拖动瞄准“中性暗部”，松手校正阴影',
+      wb_high: '按住拖动瞄准“中性高光”，松手校正白平衡',
     };
     if (action) {
       this.q('#picker-banner-text').textContent = labels[action];
@@ -1114,17 +1144,9 @@ class NegadoctorApp {
     this.syncAllControls();
   }
 
-  private handleStagePickerTap(clientX: number, clientY: number): void {
-    const action = this.state.armedPicker;
-    if (!action) return;
-    const canvasRect = this.canvas.getBoundingClientRect();
-    const u = (clientX - canvasRect.left) / Math.max(canvasRect.width, 1);
-    const v = (clientY - canvasRect.top) / Math.max(canvasRect.height, 1);
-    if (u < 0 || u > 1 || v < 0 || v > 1) return;
-
+  private samplePatchAtUv(u: number, v: number) {
     const src = this.getActiveFrameSource();
-    if (!src) return;
-
+    if (!src) return null;
     const patchSize = 0.05;
     const roi: [number, number, number, number] = [
       clamp(u - patchSize * 0.5, 0, 1 - patchSize),
@@ -1133,19 +1155,102 @@ class NegadoctorApp {
       patchSize,
     ];
     const sampled = this.renderer.sampleRoiRgba(src, this.state.mirror, this.state.rotation, roi);
-    if (!sampled) return;
-
-    const stats = computeRobustRoiStats(
+    if (!sampled) return null;
+    return computeRobustRoiStats(
       sampled.rgba,
       this.state.env.flare,
       this.state.env.useFlatField ? sampled.flatFieldSample : null
     );
+  }
 
-    // Visual reticle feedback
+  /** Update floating magnifier loupe, target reticle, and live sampled RGB readout during drag */
+  private updatePickerPreview(clientX: number, clientY: number): void {
     const stageRect = this.stageEl.getBoundingClientRect();
-    this.pickerReticle.style.left = `${clientX - stageRect.left}px`;
-    this.pickerReticle.style.top = `${clientY - stageRect.top}px`;
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const u = (clientX - canvasRect.left) / Math.max(canvasRect.width, 1);
+    const v = (clientY - canvasRect.top) / Math.max(canvasRect.height, 1);
+    const inside = u >= 0 && u <= 1 && v >= 0 && v <= 1;
+    this.pickerHoverUv = { u, v, inside };
+
+    const relX = clientX - stageRect.left;
+    const relY = clientY - stageRect.top;
+
+    // Position on-point crosshair reticle
+    this.pickerReticle.style.left = `${relX}px`;
+    this.pickerReticle.style.top = `${relY}px`;
     this.pickerReticle.style.display = 'block';
+    this.pickerReticle.style.opacity = '1';
+    this.pickerReticle.classList.toggle('out-of-bounds', !inside);
+
+    // Position floating magnifier loupe offset ABOVE finger (auto-flips below near top edge)
+    const loupeX = clamp(relX, 56, Math.max(56, stageRect.width - 56));
+    const showBelow = relY < 138;
+    const loupeY = showBelow
+      ? Math.min(stageRect.height - 122, relY + 34)
+      : Math.max(10, relY - 132);
+    this.pickerLoupe.style.left = `${loupeX}px`;
+    this.pickerLoupe.style.top = `${loupeY}px`;
+    this.pickerLoupe.classList.add('visible');
+    this.pickerLoupe.classList.toggle('out-of-bounds', !inside);
+
+    if (!inside) {
+      this.pickerLoupeCtx.fillStyle = '#09090b';
+      this.pickerLoupeCtx.fillRect(0, 0, this.pickerLoupeCanvas.width, this.pickerLoupeCanvas.height);
+      this.pickerLoupeReadout.textContent = '松手取消采样';
+      return;
+    }
+
+    // Re-render current WebGL frame synchronously before copying so drawing buffer is fresh
+    this.renderCurrentFrame(false);
+    const lw = this.pickerLoupeCanvas.width;
+    const lh = this.pickerLoupeCanvas.height;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const cropSize = Math.max(18, Math.round(Math.min(cw, ch) * 0.14));
+    const sx = u * cw - cropSize * 0.5;
+    const sy = v * ch - cropSize * 0.5;
+
+    const ctx = this.pickerLoupeCtx;
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, lw, lh);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.canvas, sx, sy, cropSize, cropSize, 0, 0, lw, lh);
+
+    // Live linear RGB readout + ring swatch color
+    const stats = this.samplePatchAtUv(u, v);
+    if (stats) {
+      const m = stats.mean;
+      this.pickerLoupeRing.style.borderColor = rgbLinearToCssHex(m);
+      this.pickerLoupeReadout.textContent = `松手确认 · R${Math.round(m[0] * 100)} G${Math.round(
+        m[1] * 100
+      )} B${Math.round(m[2] * 100)}`;
+    } else {
+      this.pickerLoupeRing.style.borderColor = '';
+      this.pickerLoupeReadout.textContent = '松手确认采样';
+    }
+  }
+
+  /** Commit armed eyedropper strictly on pointer release (pointerup) */
+  private commitPickerRelease(clientX: number, clientY: number): void {
+    const action = this.state.armedPicker;
+    if (!action) return;
+
+    this.updatePickerPreview(clientX, clientY);
+    const target = this.pickerHoverUv;
+    this.pickerPointerId = null;
+    this.pickerLoupe.classList.remove('visible', 'out-of-bounds');
+
+    if (!target || !target.inside) {
+      this.pickerReticle.style.display = 'none';
+      this.showToast('移出画面未采样，可重新按住选点');
+      return;
+    }
+
+    const stats = this.samplePatchAtUv(target.u, target.v);
+    if (!stats) {
+      this.pickerReticle.style.display = 'none';
+      return;
+    }
 
     this.state.autoTrack = false;
     if (action === 'dmin') {
@@ -1159,9 +1264,19 @@ class NegadoctorApp {
       this.showToast('已校正高光白平衡 (WB High)');
     }
 
-    this.armPicker(null);
+    this.state.armedPicker = null;
+    this.pickerBanner.classList.remove('visible');
     this.renderCurrentFrame(false);
     this.syncAllControls();
+
+    // Keep confirmed target reticle briefly visible for visual confirmation
+    window.clearTimeout(this.reticleHideTimer);
+    this.reticleHideTimer = window.setTimeout(() => {
+      this.pickerReticle.style.opacity = '0';
+      window.setTimeout(() => {
+        if (!this.pickerPointerId) this.pickerReticle.style.display = 'none';
+      }, 240);
+    }, 360);
   }
 
   private async handleShutter(): Promise<void> {
@@ -1302,8 +1417,15 @@ class NegadoctorApp {
     this.q('#help-summary').textContent = entry.summary;
     this.q('#help-stage').textContent = `渲染管线位置：${entry.pipelineStage}`;
     this.q('#help-physics').textContent = entry.physics;
-    this.q('#help-darkroom-eq').textContent = `对应概念 / 器材：${entry.darkroom.equivalent}`;
-    this.q('#help-darkroom-op').textContent = entry.darkroom.operation;
+
+    const darkroomSec = this.q('#help-darkroom-section');
+    if (entry.darkroom) {
+      darkroomSec.style.display = 'flex';
+      this.q('#help-darkroom-eq').textContent = `对应概念 / 器材：${entry.darkroom.equivalent}`;
+      this.q('#help-darkroom-op').textContent = entry.darkroom.operation;
+    } else {
+      darkroomSec.style.display = 'none';
+    }
     this.q('#help-dec').textContent = entry.decreaseEffect;
     this.q('#help-inc').textContent = entry.increaseEffect;
 
@@ -1663,11 +1785,14 @@ class NegadoctorApp {
     });
     bindSlider('#sl-flare', (v) => (this.state.env.flare = v), false);
 
-    // Stage pointer gestures: picker sampling, pinch-to-zoom & pan on frozen frame
+    // Stage pointer gestures: release-to-commit precision picker, plus pinch-to-zoom & pan on frozen frame
     this.stageEl.addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       if (this.state.armedPicker) {
-        this.handleStagePickerTap(e.clientX, e.clientY);
+        e.preventDefault();
+        this.pickerPointerId = e.pointerId;
+        this.stageEl.setPointerCapture(e.pointerId);
+        this.updatePickerPreview(e.clientX, e.clientY);
         return;
       }
       if (!this.state.frozen) return;
@@ -1682,6 +1807,11 @@ class NegadoctorApp {
     });
 
     this.stageEl.addEventListener('pointermove', (e) => {
+      if (this.state.armedPicker && this.pickerPointerId === e.pointerId) {
+        e.preventDefault();
+        this.updatePickerPreview(e.clientX, e.clientY);
+        return;
+      }
       if (!this.activePointers.has(e.pointerId) || !this.state.frozen) return;
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.activePointers.size === 2) {
@@ -1700,13 +1830,31 @@ class NegadoctorApp {
       }
     });
 
-    const clearPointer = (e: PointerEvent) => {
+    this.stageEl.addEventListener('pointerup', (e) => {
+      if (this.state.armedPicker && this.pickerPointerId === e.pointerId) {
+        e.preventDefault();
+        if (this.stageEl.hasPointerCapture(e.pointerId)) {
+          this.stageEl.releasePointerCapture(e.pointerId);
+        }
+        this.commitPickerRelease(e.clientX, e.clientY);
+        return;
+      }
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size < 2) this.lastPinchDist = 0;
       if (this.activePointers.size === 0) this.lastDragPos = null;
-    };
-    this.stageEl.addEventListener('pointerup', clearPointer);
-    this.stageEl.addEventListener('pointercancel', clearPointer);
+    });
+
+    this.stageEl.addEventListener('pointercancel', (e) => {
+      if (this.pickerPointerId === e.pointerId) {
+        this.pickerPointerId = null;
+        this.pickerHoverUv = null;
+        this.pickerLoupe.classList.remove('visible', 'out-of-bounds');
+        this.pickerReticle.style.display = 'none';
+      }
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) this.lastPinchDist = 0;
+      if (this.activePointers.size === 0) this.lastDragPos = null;
+    });
 
     // Desktop mouse-wheel zoom when frozen
     this.stageEl.addEventListener(
