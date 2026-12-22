@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vite/
+.npm-cache/
+.pnpm-store/
+.pnpm-cache/
+.pnpm-state/
+*.local
+.DS_Store
