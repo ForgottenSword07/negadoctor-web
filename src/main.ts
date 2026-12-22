@@ -671,11 +671,11 @@ class NegadoctorApp {
             <section class="about-section">
               <h3 class="about-section-title">开源协议与版权声明 (License &amp; Copyright)</h3>
               <p>
-                <strong>Copyright © 2026 wdsword07 &amp; contributors</strong><br />
+                <strong>Copyright © 2026 ForgottenSword07 &amp; contributors</strong><br />
                 本项目遵循 <strong>GNU General Public License v3.0 or later (GPL-3.0-or-later)</strong> 协议开源。你可以自由使用、修改与再分发本软件，但衍生与再分发作品须以相同 GPLv3+ 协议公开源码；本软件按“现状”提供，不附带任何明示或暗示担保（WITHOUT ANY WARRANTY）。
               </p>
               <div class="about-links">
-                <a class="about-link-btn" href="https://github.com/wdsword07/negadoctor-web/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">↗ 查看 GPL-3.0 协议文本</a>
+                <a class="about-link-btn" href="https://github.com/ForgottenSword07/negadoctor-web/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">↗ 查看 GPL-3.0 协议文本</a>
               </div>
             </section>
 
@@ -683,8 +683,8 @@ class NegadoctorApp {
               <h3 class="about-section-title">项目源码仓库 (Repository)</h3>
               <p>欢迎查阅源码、反馈实机兼容性问题或贡献改进建议。</p>
               <div class="about-links">
-                <a class="about-link-btn primary" href="https://github.com/wdsword07/negadoctor-web" target="_blank" rel="noopener noreferrer">↗ 访问 GitHub 仓库</a>
-                <a class="about-link-btn" href="https://github.com/wdsword07/negadoctor-web/issues" target="_blank" rel="noopener noreferrer">↗ 提交 Issue 反馈</a>
+                <a class="about-link-btn primary" href="https://github.com/ForgottenSword07/negadoctor-web" target="_blank" rel="noopener noreferrer">↗ 访问 GitHub 仓库</a>
+                <a class="about-link-btn" href="https://github.com/ForgottenSword07/negadoctor-web/issues" target="_blank" rel="noopener noreferrer">↗ 提交 Issue 反馈</a>
               </div>
             </section>
           </div>

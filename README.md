@@ -6,7 +6,7 @@
 
 基于 [darktable](https://github.com/darktable-org/darktable) `negadoctor` 模块（Kodak Cineon 胶片密度学与相纸印相模型）构建的**浏览器端实时胶片负片预览与快扫 Web App**。
 
-> **在线体验 (GitHub Pages)**：https://wdsword07.github.io/negadoctor-web/
+> **在线体验 (GitHub Pages)**：https://forgottensword07.github.io/negadoctor-web/
 > （支持无摄像头环境下直接体验内置 C-41 彩色 / 恶劣光源模拟 / 黑白测试负片，或导入本地底片图片；在 Android Chrome 打开即可调用后置摄像头实时取景并安装为离线 PWA。）
 
 ---
