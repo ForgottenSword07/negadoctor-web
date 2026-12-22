@@ -170,6 +170,61 @@ describe('negadoctor core math', () => {
     expect(smoothed.Dmax).not.toBe(solved.Dmax);
   });
 
+  it('rejects non-clipped bare monitor backlight in C-41 sprocket holes (real-device regression)', () => {
+    // Reproduces real Android Chrome test: Kodak GC 400 negative over white monitor (linear 0.85, NOT clipped!)
+    // 14% bare white monitor sprocket holes [0.85, 0.85, 0.85] + 86% orange-masked kitchen scene
+    const count = 200;
+    const rgba = new Uint8ClampedArray(count * 4);
+    const toByte = (lin: number) => Math.round(linearToSrgb(Math.min(1, Math.max(0, lin))) * 255);
+    const dminTrue: Vec3 = [0.52, 0.23, 0.11];
+
+    for (let i = 0; i < count; i++) {
+      const idx = i * 4;
+      if (i < 28) {
+        // Non-clipped bare white monitor screen shining through sprocket holes!
+        rgba[idx] = toByte(0.85);
+        rgba[idx + 1] = toByte(0.85);
+        rgba[idx + 2] = toByte(0.85);
+      } else {
+        // Real C-41 neutral scene pixels spanning shadows (film base) to bright highlights (white microwave)
+        const t = (i - 28) / (count - 29); // 0 = highlight (dense), 1 = shadow (film base)
+        const density = (1 - t) * 0.82;
+        const trans = Math.pow(10, -density);
+        rgba[idx] = toByte(dminTrue[0] * trans);
+        rgba[idx + 1] = toByte(dminTrue[1] * trans);
+        rgba[idx + 2] = toByte(dminTrue[2] * trans);
+      }
+      rgba[idx + 3] = 255;
+    }
+
+    const stats = computeRobustRoiStats(rgba, { filmStock: 'color', rejectBareBacklight: true });
+    // Sprocket holes must be rejected so p97 stays near real orange film base, NOT 0.85 white!
+    expect(stats.p97[2]).toBeLessThan(0.16);
+    expect(stats.p97[0] / stats.p97[2]).toBeGreaterThan(3.0);
+
+    const solved = solveCasualAutoParams(createColorFilmPreset(), stats);
+    expect(solved.offset).toBe(0);
+    const committed = commitParams(solved);
+
+    // Unexposed orange film rebate must invert to near-black (NOT bright blue/purple!)
+    const rebateOut = processPixelCPU(dminTrue, committed);
+    expect(rebateOut[0]).toBeLessThan(0.02);
+    expect(rebateOut[1]).toBeLessThan(0.02);
+    expect(rebateOut[2]).toBeLessThan(0.02);
+
+    // Neutral midtone in scene must invert to neutral gray (no heavy cyan cast!)
+    const midIn: Vec3 = [dminTrue[0] * 0.4, dminTrue[1] * 0.4, dminTrue[2] * 0.4];
+    const midOut = processPixelCPU(midIn, committed);
+    expect(Math.abs(midOut[0] - midOut[1])).toBeLessThan(0.04);
+    expect(Math.abs(midOut[1] - midOut[2])).toBeLessThan(0.04);
+
+    // Neutral white highlight in scene must invert to bright neutral white!
+    const hiIn: Vec3 = [dminTrue[0] * 0.16, dminTrue[1] * 0.16, dminTrue[2] * 0.16];
+    const hiOut = processPixelCPU(hiIn, committed);
+    expect(hiOut[0]).toBeGreaterThan(0.45);
+    expect(Math.abs(hiOut[0] - hiOut[2])).toBeLessThan(0.06);
+  });
+
   it('provides complete help cards and keeps darkroom equivalents strictly for clear counterparts', () => {
     expect(PARAM_HELP_LIST.length).toBe(18);
     const expectedDarkroomIds = new Set([

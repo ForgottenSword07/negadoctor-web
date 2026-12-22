@@ -106,6 +106,24 @@ function computeMaskRect(displayW: number, displayH: number, mode: MaskMode): [n
   return [(1 - wNorm) * 0.5, (1 - hNorm) * 0.5, wNorm, hNorm];
 }
 
+/**
+ * Inner safe metering ROI inset from the mask edges to exclude 35mm sprocket holes,
+ * frame borders, and bare backlight leaks during automatic tracking/calibration.
+ */
+function computeMeteringRoi(
+  displayW: number,
+  displayH: number,
+  mode: MaskMode
+): [number, number, number, number] {
+  if (mode === 'off') {
+    return [0.18, 0.18, 0.64, 0.64];
+  }
+  const [mx, my, mw, mh] = computeMaskRect(displayW, displayH, mode);
+  const insetX = mw * 0.1;
+  const insetY = mh * 0.16;
+  return [mx + insetX, my + insetY, mw - insetX * 2, mh - insetY * 2];
+}
+
 function rgbLinearToCssHex(rgb: [number, number, number]): string {
   const toByte = (v: number) => Math.round(clamp(linearToSrgb(v), 0, 1) * 255);
   return `rgb(${toByte(rgb[0])}, ${toByte(rgb[1])}, ${toByte(rgb[2])})`;
@@ -986,15 +1004,16 @@ class NegadoctorApp {
     if (!src) return false;
 
     const dim = this.getDisplayDimensions();
-    const roi = computeMaskRect(dim.width, dim.height, this.state.maskMode);
+    const roi = computeMeteringRoi(dim.width, dim.height, this.state.maskMode);
     const sampled = this.renderer.sampleRoiRgba(src, this.state.mirror, this.state.rotation, roi);
     if (!sampled) return false;
 
-    const stats = computeRobustRoiStats(
-      sampled.rgba,
-      this.state.env.flare,
-      this.state.env.useFlatField ? sampled.flatFieldSample : null
-    );
+    const stats = computeRobustRoiStats(sampled.rgba, {
+      flare: this.state.env.flare,
+      flatFieldLinear: this.state.env.useFlatField ? sampled.flatFieldSample : null,
+      filmStock: this.state.params.filmStock,
+      rejectBareBacklight: true,
+    });
     const target = solveCasualAutoParams(this.state.params, stats);
     this.state.params = force ? target : smoothParamsEMA(this.state.params, target, 0.24);
     this.syncParamSliders();
@@ -1088,15 +1107,16 @@ class NegadoctorApp {
     const src = this.getActiveFrameSource();
     if (!src) return;
     const dim = this.getDisplayDimensions();
-    const roi = computeMaskRect(dim.width, dim.height, this.state.maskMode);
+    const roi = computeMeteringRoi(dim.width, dim.height, this.state.maskMode);
     const sampled = this.renderer.sampleRoiRgba(src, this.state.mirror, this.state.rotation, roi);
     if (!sampled) return;
 
-    const stats = computeRobustRoiStats(
-      sampled.rgba,
-      this.state.env.flare,
-      this.state.env.useFlatField ? sampled.flatFieldSample : null
-    );
+    const stats = computeRobustRoiStats(sampled.rgba, {
+      flare: this.state.env.flare,
+      flatFieldLinear: this.state.env.useFlatField ? sampled.flatFieldSample : null,
+      filmStock: this.state.params.filmStock,
+      rejectBareBacklight: true,
+    });
 
     // Lock autoTrack so manual/auto-tuner calibration stays fixed
     this.state.autoTrack = false;
@@ -1104,16 +1124,16 @@ class NegadoctorApp {
       this.state.params = solveCasualAutoParams(this.state.params, stats);
       this.showToast('已完成框内一键全自动校准并锁定');
     } else if (kind === 'dmax') {
-      this.state.params = applyAutoDmax(this.state.params, stats.p01);
+      this.state.params = applyAutoDmax(this.state.params, stats.p02);
       this.showToast(`D max 已校准为 ${this.state.params.Dmax.toFixed(2)}`);
     } else if (kind === 'offset') {
-      this.state.params = applyAutoOffset(this.state.params, stats.p99);
+      this.state.params = applyAutoOffset(this.state.params, stats.p97);
       this.showToast(`Offset 已校准为 ${this.state.params.offset.toFixed(3)}`);
     } else if (kind === 'black') {
-      this.state.params = applyAutoBlack(this.state.params, stats.p99);
+      this.state.params = applyAutoBlack(this.state.params, stats.p97);
       this.showToast(`相纸黑位已校准为 ${(this.state.params.black * 100).toFixed(1)}%`);
     } else if (kind === 'exposure') {
-      this.state.params = applyAutoExposure(this.state.params, stats.p01);
+      this.state.params = applyAutoExposure(this.state.params, stats.p02);
       this.showToast(`印相曝光已校准为 ${Math.log2(this.state.params.exposure).toFixed(2)} EV`);
     }
 
@@ -1156,11 +1176,12 @@ class NegadoctorApp {
     ];
     const sampled = this.renderer.sampleRoiRgba(src, this.state.mirror, this.state.rotation, roi);
     if (!sampled) return null;
-    return computeRobustRoiStats(
-      sampled.rgba,
-      this.state.env.flare,
-      this.state.env.useFlatField ? sampled.flatFieldSample : null
-    );
+    return computeRobustRoiStats(sampled.rgba, {
+      flare: this.state.env.flare,
+      flatFieldLinear: this.state.env.useFlatField ? sampled.flatFieldSample : null,
+      filmStock: this.state.params.filmStock,
+      rejectBareBacklight: false, // Manual spot pick should trust user's chosen patch
+    });
   }
 
   /** Update floating magnifier loupe, target reticle, and live sampled RGB readout during drag */

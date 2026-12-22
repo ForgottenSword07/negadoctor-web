@@ -55,12 +55,22 @@ export interface NonStandardOptions {
 export interface RoiColorStats {
   mean: Vec3;
   p01: Vec3;
+  p02: Vec3;
   p05: Vec3;
   p50: Vec3;
+  p97: Vec3;
   p99: Vec3;
   min: Vec3;
   max: Vec3;
   validRatio: number;
+}
+
+export interface RoiStatsOptions {
+  flare?: number;
+  flatFieldLinear?: Float32Array | null;
+  filmStock?: FilmStock;
+  /** Enable bimodal bare-backlight / sprocket-hole rejection (true for ROI auto-tracking, false for tiny manual spot picks) */
+  rejectBareBacklight?: boolean;
 }
 
 export const PARAM_BOUNDS = {
@@ -331,19 +341,98 @@ for (let i = 0; i < 256; i++) {
 
 /**
  * Computes outlier-rejected linear RGB statistics from an sRGB RGBA8 buffer (e.g. 128x96 ROI).
- * Rejects bare backlight / sprocket holes (luma > 0.98) and dark fingers / holders (luma < 0.005).
+ * Uses a two-pass AWB-invariant bare-backlight detector so unobstructed monitor/lightbox pixels
+ * shining through 35mm sprocket holes (even when below 0.98 clipping!) never pollute Dmin.
  */
 export function computeRobustRoiStats(
   rgba: Uint8ClampedArray,
-  flare = 0,
-  flatFieldLinear?: Float32Array | null
+  flareOrOptions: number | RoiStatsOptions = 0,
+  flatFieldLinearArg?: Float32Array | null
 ): RoiColorStats {
+  const opts: RoiStatsOptions =
+    typeof flareOrOptions === 'number'
+      ? {
+          flare: flareOrOptions,
+          flatFieldLinear: flatFieldLinearArg,
+          filmStock: 'color',
+          rejectBareBacklight: true,
+        }
+      : flareOrOptions;
+
+  const flare = opts.flare ?? 0;
+  const flatFieldLinear = opts.flatFieldLinear ?? null;
+  const filmStock: FilmStock = opts.filmStock ?? 'color';
+  const rejectBareBacklight = opts.rejectBareBacklight ?? true;
+
   const pixelCount = rgba.length >>> 2;
+  const linR = new Float32Array(pixelCount);
+  const linG = new Float32Array(pixelCount);
+  const linB = new Float32Array(pixelCount);
+  const linL = new Float32Array(pixelCount);
+
   const histR = new Uint32Array(HIST_BINS);
   const histG = new Uint32Array(HIST_BINS);
   const histB = new Uint32Array(HIST_BINS);
+  const histL = new Uint32Array(HIST_BINS);
 
-  const accumulate = (rejectOutliers: boolean) => {
+  const binOf = (v: number) =>
+    Math.min(HIST_BINS - 1, Math.max(0, Math.floor((v / 1.5) * (HIST_BINS - 1))));
+
+  const quantile = (hist: Uint32Array, total: number, q: number): number => {
+    const target = q * Math.max(total, 1);
+    let acc = 0;
+    for (let i = 0; i < HIST_BINS; i++) {
+      acc += hist[i];
+      if (acc >= target) {
+        return Math.max(((i + 0.5) / HIST_BINS) * 1.5, THRESHOLD);
+      }
+    }
+    return 1.5;
+  };
+
+  // Pass 1: linearize all pixels and estimate rough medians (excluding hard clipping & black shadows)
+  let probeCount = 0;
+  for (let i = 0; i < pixelCount; i++) {
+    const idx = i << 2;
+    let r = SRGB_LUT[rgba[idx]];
+    let g = SRGB_LUT[rgba[idx + 1]];
+    let b = SRGB_LUT[rgba[idx + 2]];
+
+    if (flare > 0) {
+      r = Math.max(r - flare, THRESHOLD);
+      g = Math.max(g - flare, THRESHOLD);
+      b = Math.max(b - flare, THRESHOLD);
+    }
+
+    if (flatFieldLinear && flatFieldLinear.length >= (i + 1) * 3) {
+      const fIdx = i * 3;
+      r = Math.min(r / Math.max(flatFieldLinear[fIdx], 0.05), 1.5);
+      g = Math.min(g / Math.max(flatFieldLinear[fIdx + 1], 0.05), 1.5);
+      b = Math.min(b / Math.max(flatFieldLinear[fIdx + 2], 0.05), 1.5);
+    }
+
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    linR[i] = r;
+    linG[i] = g;
+    linB[i] = b;
+    linL[i] = luma;
+
+    if (luma >= 0.008 && luma <= 0.92 && r <= 0.95 && g <= 0.95 && b <= 0.95) {
+      probeCount++;
+      histR[binOf(r)]++;
+      histG[binOf(g)]++;
+      histB[binOf(b)]++;
+      histL[binOf(luma)]++;
+    }
+  }
+
+  const medR = probeCount > 0 ? quantile(histR, probeCount, 0.5) : 0.2;
+  const medG = probeCount > 0 ? quantile(histG, probeCount, 0.5) : 0.1;
+  const medB = probeCount > 0 ? quantile(histB, probeCount, 0.5) : 0.06;
+  const medL = probeCount > 0 ? quantile(histL, probeCount, 0.5) : 0.12;
+  const medRB = medR / Math.max(medB, 1e-4);
+
+  const accumulate = (strictFilter: boolean, filterBacklight: boolean) => {
     histR.fill(0);
     histG.fill(0);
     histB.fill(0);
@@ -351,37 +440,41 @@ export function computeRobustRoiStats(
     let sumR = 0;
     let sumG = 0;
     let sumB = 0;
-    let minR = 1;
-    let minG = 1;
-    let minB = 1;
+    let minR = 1.5;
+    let minG = 1.5;
+    let minB = 1.5;
     let maxR = 0;
     let maxG = 0;
     let maxB = 0;
 
     for (let i = 0; i < pixelCount; i++) {
-      const idx = i << 2;
-      let r = SRGB_LUT[rgba[idx]];
-      let g = SRGB_LUT[rgba[idx + 1]];
-      let b = SRGB_LUT[rgba[idx + 2]];
+      const r = linR[i];
+      const g = linG[i];
+      const b = linB[i];
+      const luma = linL[i];
 
-      if (flare > 0) {
-        r = Math.max(r - flare, THRESHOLD);
-        g = Math.max(g - flare, THRESHOLD);
-        b = Math.max(b - flare, THRESHOLD);
-      }
-
-      if (flatFieldLinear && flatFieldLinear.length >= (i + 1) * 3) {
-        const fIdx = i * 3;
-        r = Math.min(r / Math.max(flatFieldLinear[fIdx], 0.05), 1.5);
-        g = Math.min(g / Math.max(flatFieldLinear[fIdx + 1], 0.05), 1.5);
-        b = Math.min(b / Math.max(flatFieldLinear[fIdx + 2], 0.05), 1.5);
-      }
-
-      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      if (rejectOutliers) {
-        // Reject bare backlight / sprocket holes and finger/border shadows
-        if (luma > 0.98 || r > 0.992 || g > 0.992 || b > 0.992 || luma < 0.005) {
+      if (strictFilter) {
+        if (luma > 0.92 || r > 0.95 || g > 0.95 || b > 0.95 || luma < 0.008) {
           continue;
+        }
+      }
+
+      if (filterBacklight && probeCount >= 16) {
+        if (filmStock === 'color') {
+          // AWB-invariant C-41 bare-backlight detector:
+          // Unobstructed backlight transmits much more Blue relative to Red than the orange mask,
+          // and is simultaneously brighter across all 3 channels than film midtones.
+          const rb = r / Math.max(b, 1e-4);
+          const isChromaticSprocket =
+            b > medB * 2.2 && g > medG * 1.45 && r > medR * 1.05 && rb < medRB * 0.65;
+          const isExtremeBrightSpike = luma > medL * 5.0 && luma > 0.45;
+          if (isChromaticSprocket || isExtremeBrightSpike) {
+            continue;
+          }
+        } else {
+          if (luma > medL * 4.5 && luma > 0.45) {
+            continue;
+          }
         }
       }
 
@@ -396,42 +489,31 @@ export function computeRobustRoiStats(
       if (g > maxG) maxG = g;
       if (b > maxB) maxB = b;
 
-      // Map linear [0, 1.5] to histogram bins
-      const br = Math.min(HIST_BINS - 1, Math.max(0, Math.floor((r / 1.5) * (HIST_BINS - 1))));
-      const bg = Math.min(HIST_BINS - 1, Math.max(0, Math.floor((g / 1.5) * (HIST_BINS - 1))));
-      const bb = Math.min(HIST_BINS - 1, Math.max(0, Math.floor((b / 1.5) * (HIST_BINS - 1))));
-      histR[br]++;
-      histG[bg]++;
-      histB[bb]++;
+      histR[binOf(r)]++;
+      histG[binOf(g)]++;
+      histB[binOf(b)]++;
     }
     return { count, sumR, sumG, sumB, minR, minG, minB, maxR, maxG, maxB };
   };
 
-  let res = accumulate(true);
-  // Fallback without outlier rejection if nearly the whole ROI was outside bounds
-  if (res.count < Math.max(16, pixelCount * 0.04)) {
-    res = accumulate(false);
+  let res = accumulate(true, rejectBareBacklight);
+  if (res.count < Math.max(16, pixelCount * 0.05) && rejectBareBacklight) {
+    res = accumulate(true, false);
+  }
+  if (res.count < Math.max(12, pixelCount * 0.03)) {
+    res = accumulate(false, false);
   }
 
   const safeCount = Math.max(res.count, 1);
-  const quantile = (hist: Uint32Array, q: number): number => {
-    const target = q * safeCount;
-    let acc = 0;
-    for (let i = 0; i < HIST_BINS; i++) {
-      acc += hist[i];
-      if (acc >= target) {
-        return Math.max(((i + 0.5) / HIST_BINS) * 1.5, THRESHOLD);
-      }
-    }
-    return 1.5;
-  };
 
   return {
     mean: [res.sumR / safeCount, res.sumG / safeCount, res.sumB / safeCount],
-    p01: [quantile(histR, 0.01), quantile(histG, 0.01), quantile(histB, 0.01)],
-    p05: [quantile(histR, 0.05), quantile(histG, 0.05), quantile(histB, 0.05)],
-    p50: [quantile(histR, 0.5), quantile(histG, 0.5), quantile(histB, 0.5)],
-    p99: [quantile(histR, 0.99), quantile(histG, 0.99), quantile(histB, 0.99)],
+    p01: [quantile(histR, safeCount, 0.01), quantile(histG, safeCount, 0.01), quantile(histB, safeCount, 0.01)],
+    p02: [quantile(histR, safeCount, 0.02), quantile(histG, safeCount, 0.02), quantile(histB, safeCount, 0.02)],
+    p05: [quantile(histR, safeCount, 0.05), quantile(histG, safeCount, 0.05), quantile(histB, safeCount, 0.05)],
+    p50: [quantile(histR, safeCount, 0.5), quantile(histG, safeCount, 0.5), quantile(histB, safeCount, 0.5)],
+    p97: [quantile(histR, safeCount, 0.97), quantile(histG, safeCount, 0.97), quantile(histB, safeCount, 0.97)],
+    p99: [quantile(histR, safeCount, 0.99), quantile(histG, safeCount, 0.99), quantile(histB, safeCount, 0.99)],
     min: [Math.max(res.minR, THRESHOLD), Math.max(res.minG, THRESHOLD), Math.max(res.minB, THRESHOLD)],
     max: [Math.max(res.maxR, THRESHOLD), Math.max(res.maxG, THRESHOLD), Math.max(res.maxB, THRESHOLD)],
     validRatio: res.count / Math.max(pixelCount, 1),
@@ -440,7 +522,8 @@ export function computeRobustRoiStats(
 
 /**
  * Solves standard NegadoctorParams from robust ROI percentile stats for casual / non-standard
- * handheld viewing (no visible film border required, handles tinted backlights & low-CRI crossover).
+ * handheld viewing (no visible film border required, neutral shadows, handles tinted backlights
+ * and low-CRI crossover without injecting wbHigh*offset shadow casts).
  */
 export function solveCasualAutoParams(
   base: NegadoctorParams,
@@ -449,37 +532,51 @@ export function solveCasualAutoParams(
   const next = cloneParams(base);
 
   if (next.filmStock === 'bw') {
-    const p99L = 0.2126 * stats.p99[0] + 0.7152 * stats.p99[1] + 0.0722 * stats.p99[2];
-    const p01L = 0.2126 * stats.p01[0] + 0.7152 * stats.p01[1] + 0.0722 * stats.p01[2];
-    const dmin = clamp(p99L * 1.05, 0.02, 1.45);
-    const span = clamp(Math.log10(dmin / Math.max(p01L, 0.002)), 0.35, 3.6);
+    const p97L = 0.2126 * stats.p97[0] + 0.7152 * stats.p97[1] + 0.0722 * stats.p97[2];
+    const p02L = 0.2126 * stats.p02[0] + 0.7152 * stats.p02[1] + 0.0722 * stats.p02[2];
+    const dmin = clamp(p97L * 1.04, 0.015, 1.45);
+    const span = clamp(Math.log10(dmin / Math.max(p02L, 0.002)), 0.32, 3.6);
     next.Dmin = [dmin, dmin, dmin];
-    next.Dmax = clamp(span * 1.02, PARAM_BOUNDS.Dmax[0], PARAM_BOUNDS.Dmax[1]);
+    next.Dmax = clamp(span * 1.03, PARAM_BOUNDS.Dmax[0], PARAM_BOUNDS.Dmax[1]);
     next.wbHigh = [1.0, 1.0, 1.0];
     next.wbLow = [1.0, 1.0, 1.0];
-    next.offset = -0.03;
-    next.black = 0.06;
-    next.exposure = 0.96;
+    next.offset = 0.0;
+    next.black = 0.045;
+    next.exposure = 1.01;
     return next;
   }
 
-  // Color negative: estimate per-channel virtual film base from 99th percentile + small headroom
+  // Color negative: estimate virtual film base from robust 97th percentile + small headroom
   const dmin: Vec3 = [
-    clamp(stats.p99[0] * 1.05, 0.015, 1.45),
-    clamp(stats.p99[1] * 1.05, 0.015, 1.45),
-    clamp(stats.p99[2] * 1.05, 0.015, 1.45),
+    clamp(stats.p97[0] * 1.04, 0.015, 1.45),
+    clamp(stats.p97[1] * 1.04, 0.015, 1.45),
+    clamp(stats.p97[2] * 1.04, 0.015, 1.45),
   ];
 
-  // Per-channel density spans between shadows (p99) and highlights (p01)
+  // Initial per-channel density spans between shadows (p97) and highlights (p02)
   const spans: Vec3 = [
-    clamp(Math.log10(dmin[0] / Math.max(stats.p01[0], 0.0015)), 0.3, 3.4),
-    clamp(Math.log10(dmin[1] / Math.max(stats.p01[1], 0.0015)), 0.3, 3.4),
-    clamp(Math.log10(dmin[2] / Math.max(stats.p01[2], 0.0015)), 0.3, 3.4),
+    clamp(Math.log10(dmin[0] / Math.max(stats.p02[0], 0.002)), 0.32, 3.4),
+    clamp(Math.log10(dmin[1] / Math.max(stats.p02[1], 0.002)), 0.32, 3.4),
+    clamp(Math.log10(dmin[2] / Math.max(stats.p02[2], 0.002)), 0.32, 3.4),
   ];
+
+  // Gentle midtone neutralization: if p50 sits asymmetrically in one channel due to border/color bias,
+  // nudge Dmin slightly (35% damped) to remove residual cyan/green/magenta midtone cast.
+  const midNorm: Vec3 = [
+    Math.log10(dmin[0] / Math.max(stats.p50[0], 0.002)) / spans[0],
+    Math.log10(dmin[1] / Math.max(stats.p50[1], 0.002)) / spans[1],
+    Math.log10(dmin[2] / Math.max(stats.p50[2], 0.002)) / spans[2],
+  ];
+  const avgMidNorm = (midNorm[0] + midNorm[1] + midNorm[2]) / 3.0;
+  for (let c = 0; c < 3; c++) {
+    const deltaD = clamp((avgMidNorm - midNorm[c]) * spans[c] * 0.35, -0.18, 0.18);
+    dmin[c] = clamp(dmin[c] * Math.pow(10, deltaD), 0.015, 1.45);
+    spans[c] = clamp(Math.log10(dmin[c] / Math.max(stats.p02[c], 0.002)), 0.32, 3.4);
+  }
 
   const avgSpan = (spans[0] + spans[1] + spans[2]) / 3.0;
-  // Blend 82% per-channel slope equalization (kills low-CRI crossover) + 18% uniform (preserves scene mood)
-  const blend = 0.82;
+  // Blend 88% per-channel slope equalization (kills low-CRI & screen crossover) + 12% uniform
+  const blend = 0.88;
   const wbHigh: Vec3 = [
     clamp((1 - blend) + blend * (avgSpan / spans[0]), PARAM_BOUNDS.wbHigh[0], PARAM_BOUNDS.wbHigh[1]),
     clamp((1 - blend) + blend * (avgSpan / spans[1]), PARAM_BOUNDS.wbHigh[0], PARAM_BOUNDS.wbHigh[1]),
@@ -487,12 +584,14 @@ export function solveCasualAutoParams(
   ];
 
   next.Dmin = dmin;
-  next.Dmax = clamp(avgSpan * 1.04, PARAM_BOUNDS.Dmax[0], PARAM_BOUNDS.Dmax[1]);
+  next.Dmax = clamp(avgSpan * 1.03, PARAM_BOUNDS.Dmax[0], PARAM_BOUNDS.Dmax[1]);
   next.wbHigh = wbHigh;
   next.wbLow = [1.0, 1.0, 1.0];
-  next.offset = -0.03;
-  next.black = 0.065;
-  next.exposure = 0.94;
+  // Keep offset = 0 so unequal wbHigh channels never inject color casts into shadows (density = 0);
+  // channel-uniform paper black = 0.045 preserves shadow toe cleanly.
+  next.offset = 0.0;
+  next.black = 0.045;
+  next.exposure = 1.01;
   return next;
 }
 
