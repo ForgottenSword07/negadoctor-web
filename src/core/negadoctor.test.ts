@@ -19,6 +19,12 @@ import {
   type Vec3,
 } from './negadoctor';
 import { PARAM_HELP_LIST, PARAM_HELP_MAP } from './paramHelp';
+import {
+  computeRelativeSliderValue,
+  computeThumbCenterX,
+  isTouchNearSliderThumb,
+  resolveTouchSliderIntent,
+} from '../ui/touchSlider';
 
 describe('negadoctor core math', () => {
   it('round-trips sRGB <-> Linear accurately', () => {
@@ -274,5 +280,36 @@ describe('negadoctor core math', () => {
         ).toBeTruthy();
       }
     }
+  });
+
+  it('guards mobile sliders with thumb proximity and directional scroll lock', () => {
+    const rect = { left: 20, top: 100, width: 300, height: 28 };
+    // Value 0.5 in [0, 1] -> thumb sits right at center x = 20 + 150 = 170, y = 114
+    const thumbX = computeThumbCenterX(rect.left, rect.width, 0.5, 0, 1);
+    expect(thumbX).toBeCloseTo(170, 1);
+
+    // Touch on/near thumb succeeds
+    expect(isTouchNearSliderThumb(170, 114, rect, 0.5, 0, 1)).toBe(true);
+    expect(isTouchNearSliderThumb(195, 130, rect, 0.5, 0, 1)).toBe(true);
+    // Touch elsewhere on empty track or far vertically is rejected
+    expect(isTouchNearSliderThumb(60, 114, rect, 0.5, 0, 1)).toBe(false);
+    expect(isTouchNearSliderThumb(280, 114, rect, 0.5, 0, 1)).toBe(false);
+    expect(isTouchNearSliderThumb(170, 155, rect, 0.5, 0, 1)).toBe(false);
+
+    // Vertical scroll & curved one-handed thumb scroll lock to 'scroll'
+    expect(resolveTouchSliderIntent(0, 12)).toBe('scroll');
+    expect(resolveTouchSliderIntent(11, 25)).toBe('scroll');
+    // Small finger wobble stays undecided (no accidental trigger)
+    expect(resolveTouchSliderIntent(8, 2)).toBe('undecided');
+    // Deliberate horizontal drag locks to 'drag'
+    expect(resolveTouchSliderIntent(16, 3)).toBe('drag');
+    expect(resolveTouchSliderIntent(-20, 5)).toBe('drag');
+
+    // Relative slider drag quantizes cleanly without jump or floating-point noise
+    const next = computeRelativeSliderValue(1.6, 50, 300, 0.1, 6.0, 0.01, 0.82);
+    expect(next).toBeGreaterThan(1.6);
+    expect(next).toBeLessThan(3.0);
+    expect(computeRelativeSliderValue(1.6, -5000, 300, 0.1, 6.0, 0.01)).toBe(0.1);
+    expect(computeRelativeSliderValue(1.6, 5000, 300, 0.1, 6.0, 0.01)).toBe(6.0);
   });
 });

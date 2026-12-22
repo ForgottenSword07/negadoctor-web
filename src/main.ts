@@ -34,6 +34,7 @@ import {
 import { WebGL2NegadoctorRenderer, type FrameSource } from './gl/renderer';
 import { CameraController, type CameraHardwareCaps } from './camera/cameraController';
 import { SystemHelper } from './camera/systemHelpers';
+import { attachTouchSliderGuard } from './ui/touchSlider';
 
 type SourceKind = 'camera' | 'synthetic' | 'file';
 type MaskMode = '3:2' | '6:6' | '4:3' | 'off';
@@ -168,6 +169,7 @@ class NegadoctorApp {
   private capturing = false;
   private rafLoopId = 0;
   private vfcActive = false;
+  private detachSliderGuard: (() => void) | null = null;
 
   // Release-to-commit eyedropper tracking state
   private pickerPointerId: number | null = null;
@@ -1488,6 +1490,9 @@ class NegadoctorApp {
   }
 
   private bindEvents(): void {
+    // Protect all static & dynamic sliders in the drawer against vertical-scroll mis-touches on touchscreens
+    this.detachSliderGuard = attachTouchSliderGuard(this.drawerEl);
+
     // Delegated handler for all parameter '?' help buttons & related jump chips (including dynamic camera controls)
     this.root.addEventListener('click', (e) => {
       const trigger = (e.target as HTMLElement).closest<HTMLElement>('[data-help]');
@@ -2050,6 +2055,7 @@ class NegadoctorApp {
 
   destroy(): void {
     cancelAnimationFrame(this.rafLoopId);
+    this.detachSliderGuard?.();
     this.camera.stop();
     this.sys.releaseWakeLock();
   }

@@ -662,7 +662,20 @@ body {
 .slider-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  padding: 2px 0;
+  touch-action: pan-y;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+
+.slider-row.is-sliding {
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.slider-row.is-sliding .slider-val {
+  color: #fde68a;
+  font-weight: 700;
 }
 
 .slider-meta {
@@ -700,15 +713,25 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   font-size: 11px;
+  transition: color 0.12s ease;
 }
 
 input[type='range'] {
   width: 100%;
-  height: 24px;
+  height: 28px;
   margin: 0;
   accent-color: var(--accent);
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
+}
+
+/* On coarse touch devices (Android/iOS), disable native tap-to-jump on range tracks;
+ * touchSlider.ts handles thumb-proximity + directional-lock dragging so vertical scroll never mis-triggers sliders. */
+@media (hover: none), (pointer: coarse) {
+  input[type='range'] {
+    pointer-events: none;
+  }
 }
 
 select.dark-select {
